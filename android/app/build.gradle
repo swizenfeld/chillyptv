@@ -11,6 +11,8 @@ android {
         versionCode((System.getenv('CHILLY_BUILD_NUMBER') ?: '1') as Integer)
         versionName "1.0.${System.getenv('CHILLY_BUILD_NUMBER') ?: '0'}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Fire TV and Android TV boxes are ARM: leave out the x86 copies of the FFmpeg libraries.
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -25,6 +27,13 @@ android {
             storePassword 'chillyptv'
             keyAlias 'chillyptv'
             keyPassword 'chillyptv'
+        }
+    }
+    // Native libraries compressed in the APK (unpacked once at install): the FFmpeg decoders
+    // would otherwise add ~25 MB to the download.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
         }
     }
     buildTypes {
@@ -55,6 +64,9 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer:$media3"
     implementation "androidx.media3:media3-exoplayer-hls:$media3"
     implementation "androidx.media3:media3-ui:$media3"
+    // FFmpeg audio decoders for what the device can't decode itself (MP2, AC-3/E-AC-3 without Dolby,
+    // DTS, TrueHD…): built for exactly this Media3 version (NextLib, as used by the Next Player app).
+    implementation "io.github.anilbeesetti:nextlib-media3ext:$media3-0.19.0"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

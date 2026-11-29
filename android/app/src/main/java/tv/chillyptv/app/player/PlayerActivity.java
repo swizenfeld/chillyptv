@@ -1,6 +1,7 @@
 package tv.chillyptv.app.player;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -9,6 +10,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -22,17 +24,25 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
+import androidx.media3.common.Format;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.audio.AudioRendererEventListener;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.PlayerView;
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer;
+import java.util.ArrayList;
 import java.util.Locale;
 
 /**
@@ -90,9 +100,7 @@ public class PlayerActivity extends Activity {
         if (!TextUtils.isEmpty(PlayQueue.userAgent)) http.setUserAgent(PlayQueue.userAgent);
         DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
-        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            .setEnableDecoderFallback(true);
+        DefaultRenderersFactory renderers = new SoftwareAudioRenderersFactory(this).setEnableDecoderFallback(true);
 
         player = new ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
@@ -103,6 +111,11 @@ public class PlayerActivity extends Activity {
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
                 onFailed(error);
+            }
+
+            @Override
+            public void onTracksChanged(@NonNull Tracks tracks) {
+                warnIfSilent(tracks);
             }
 
             @Override
@@ -183,6 +196,43 @@ public class PlayerActivity extends Activity {
     }
 
     private final Runnable hideBanner = () -> banner.setVisibility(View.GONE);
+
+    /**
+     * The stream has sound but none of it can be played on this device: say so (with the format, so
+     * it can be reported) instead of playing silently.
+     */
+    private void warnIfSilent(Tracks tracks) {
+        Format unplayable = null;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            if (g.isSelected()) return;
+            if (unplayable == null && g.length > 0) unplayable = g.getTrackFormat(0);
+        }
+        if (unplayable == null) return;
+        String codec = unplayable.sampleMimeType != null ? unplayable.sampleMimeType.replace("audio/", "").toUpperCase(Locale.ROOT) : "unknown";
+        showStatus("No sound: this channel's audio (" + codec + ") can't be played on this device", 8000);
+    }
+
+    /**
+     * The device's own decoders first (hardware, and Dolby passthrough to a receiver), then FFmpeg in
+     * software for what the device can't decode: MP2 (common on Latin American sports feeds), AC-3 /
+     * E-AC-3 on boxes without Dolby, DTS, TrueHD, AAC-LATM. Without it those channels play silently.
+     */
+    static final class SoftwareAudioRenderersFactory extends DefaultRenderersFactory {
+        SoftwareAudioRenderersFactory(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void buildAudioRenderers(Context context, int extensionRendererMode, MediaCodecSelector mediaCodecSelector, boolean enableDecoderFallback, AudioSink audioSink, Handler eventHandler, AudioRendererEventListener eventListener, ArrayList<Renderer> out) {
+            super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out);
+            try {
+                out.add(new FfmpegAudioRenderer(eventHandler, eventListener, audioSink));
+            } catch (Throwable t) {
+                Log.w("ChillyPTV", "FFmpeg audio decoder unavailable", t);
+            }
+        }
+    }
 
     private void showStatus(String text, long hideAfterMs) {
         status.setText(text);

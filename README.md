@@ -70,7 +70,7 @@ The mock provider generates real test streams with ffmpeg: about 230 live channe
 ## Fire TV / Android app
 
 The same app runs on Fire TV sticks (Fire OS) and Android TV boxes **without the ChillyPTV server**.
-The Android app talks to the provider directly. A native player (ExoPlayer) handles HLS, MPEG-TS, MP4 and MKV, Dolby audio, and every subtitle type.
+The Android app talks to the provider directly. A native player (ExoPlayer) handles HLS, MPEG-TS, MP4 and MKV, Dolby audio, and every subtitle type. Audio the device can't decode itself (MP2, common on Latin American sports feeds; DTS; TrueHD; Dolby on boxes without it) is decoded in software with FFmpeg.
 The remote controls everything.
 
 ### Install on a Fire TV Stick
