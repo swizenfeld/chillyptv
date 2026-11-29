@@ -119,6 +119,8 @@ export interface Catalog {
   libraryPending?: boolean;
   /** When movies and series were last downloaded (they're refreshed less often than channels). */
   libraryFetchedAt?: number;
+  /** Saved copy only: films and series are stored in this many separate parts. */
+  libraryParts?: { movies: number; series: number };
 }
 
 export interface Programme {

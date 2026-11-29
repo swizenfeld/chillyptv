@@ -1,10 +1,10 @@
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { autoGuideKey, buildGuideResolver, regionFromUrl, type GuideWant } from '../../shared/guide';
 import type { EpgData } from '../../shared/xmltv';
 
 interface NativeGuidePlugin {
   scan(o: { url: string; userAgent?: string }): Promise<{ file: string; channels: { id: string; name: string; icon?: string }[]; counts: Record<string, number> }>;
-  programmes(o: { file: string; ids: string[]; from: number; to: number }): Promise<{ json: string }>;
+  programmes(o: { file: string; ids: string[]; from: number; to: number }): Promise<{ listings: string }>;
 }
 
 const NativeGuide = registerPlugin<NativeGuidePlugin>('NativeGuide');
@@ -35,10 +35,29 @@ export async function loadGuideNatively(url: string, ua: string | undefined, wan
   const skeleton: EpgData = { channels, programmes: {}, counts: scan.counts, fetchedAt: Date.now() };
   const resolver = buildGuideResolver(skeleton, regionFromUrl(url));
   const ids = new Set(keep.filter((id) => scan.counts[id]));
-  for (const [epgId, name, region] of wants) {
+  // Linking 15,000 channels to the guide, and decoding the listings, happen in short slices so
+  // the remote stays responsive while a guide refresh runs in the background.
+  await inSlices(wants, ([epgId, name, region]) => {
     const k = autoGuideKey(resolver, epgId || undefined, name, undefined, region || undefined);
     if (k && scan.counts[k]) ids.add(k);
+  });
+  const { listings } = await NativeGuide.programmes({ file: scan.file, ids: [...ids], from: window.from, to: window.to });
+  const text = await (await fetch(Capacitor.convertFileSrc(listings))).text();
+  const programmes: EpgData['programmes'] = {};
+  await inSlices(text.split('\n'), (line) => {
+    if (!line) return;
+    const [id, list] = JSON.parse(line) as [string, EpgData['programmes'][string]];
+    programmes[id] = list;
+  });
+  return { ...skeleton, programmes };
+}
+
+/** Runs `fn` over `items` in ~10 ms slices with a pause between them. */
+async function inSlices<T>(items: T[], fn: (item: T) => void): Promise<void> {
+  let i = 0;
+  while (i < items.length) {
+    const t0 = performance.now();
+    while (i < items.length && performance.now() - t0 < 10) fn(items[i++]);
+    if (i < items.length) await new Promise<void>((r) => setTimeout(r, 0));
   }
-  const { json } = await NativeGuide.programmes({ file: scan.file, ids: [...ids], from: window.from, to: window.to });
-  return { ...skeleton, programmes: JSON.parse(json) as EpgData['programmes'] };
 }

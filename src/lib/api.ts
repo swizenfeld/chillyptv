@@ -66,6 +66,17 @@ export function proxied(url: string, opts: UpstreamOpts = {}): string {
 }
 
 /** Image URLs: proxy only when the page is https and the image is http (mixed content). */
+/**
+ * A smaller copy of a TMDB image for tiles. Providers often link TMDB's original posters (up to
+ * 2000×3000): downloading and decoding those for a 116-pixel tile costs a Fire TV stick dearly.
+ * TMDB serves fixed sizes, so a tile asks for 342 px (posters) or 500 px (wide stills) instead.
+ * Other hosts are left as they are.
+ */
+export function thumbUrl(url: string | undefined, size: 'poster' | 'wide'): string | undefined {
+  if (!url) return url;
+  return url.replace(/^(https?:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+|w\d+_and_h\d+[\w]*)\//, `$1${size === 'poster' ? 'w342' : 'w500'}/`);
+}
+
 export function imageUrl(url: string | undefined): string | undefined {
   if (!url) return undefined;
   if (location.protocol === 'https:' && url.startsWith('http:') && proxyActive()) return proxied(url, { raw: true });
@@ -159,28 +170,26 @@ export function nativeNetworkMessage(raw: string, url: string): string {
 }
 
 /**
- * Android / Fire TV app: provider requests go through the native HTTP layer directly, so a failure
- * comes back with its real reason (the patched fetch hides it behind a generic network error).
+ * Android / Fire TV app. Downloads go through Capacitor's patched fetch, which streams the response
+ * from the native HTTP layer straight into the web view: a 16 MB film list arrives in a moment.
+ * (Asking CapacitorHttp for the body directly sends it base64-encoded through the JS bridge, and
+ * decoding that froze a Fire TV stick for many seconds.) The patched fetch hides why a request
+ * failed, so only then a small HEAD request asks the native layer for the real reason.
  */
 async function nativeFetch(url: string, ua?: string, signal?: AbortSignal): Promise<Response> {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  let r;
   try {
-    r = await CapacitorHttp.request({
-      url,
-      method: 'GET',
-      headers: ua ? { 'User-Agent': ua } : {},
-      responseType: 'arraybuffer',
-      connectTimeout: 15_000,
-      readTimeout: 120_000,
-    });
+    return await fetch(url, { headers: ua ? { 'User-Agent': ua } : {}, signal, cache: 'no-store' });
   } catch (e) {
-    throw new HttpError(0, nativeNetworkMessage((e as Error).message ?? String(e), url), 'network');
+    if ((e as Error).name === 'AbortError') throw e;
+    let reason = (e as Error).message || String(e);
+    try {
+      await CapacitorHttp.request({ url, method: 'HEAD', headers: ua ? { 'User-Agent': ua } : {}, connectTimeout: 15_000, readTimeout: 15_000 });
+    } catch (probe) {
+      reason = (probe as Error).message ?? String(probe);
+    }
+    throw new HttpError(0, nativeNetworkMessage(reason, url), 'network');
   }
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  // Binary bodies come back base64-encoded.
-  const data = typeof r.data === 'string' ? Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)) : new TextEncoder().encode(JSON.stringify(r.data ?? ''));
-  return new Response(r.status === 204 ? null : data, { status: r.status, headers: r.headers });
 }
 
 export async function fetchUpstream(url: string, opts: UpstreamOpts & { signal?: AbortSignal } = {}): Promise<Response> {

@@ -33,7 +33,8 @@ import org.xmlpull.v1.XmlPullParser;
  * Reads XMLTV guides on the device. A provider guide can be 90 MB, too big to hand to the web view
  * in one piece, so it is read in two passes over a cached copy:
  *  scan({ url, userAgent })                 → { file, channels: [{id, name, icon}], counts: {id: n} }
- *  programmes({ file, ids, from, to })      → { json: '{"<id>": [[start, stop, title, desc, sub, cat, ep]…]}' }
+ *  programmes({ file, ids, from, to })      → { listings: path of a file with one line per guide channel:
+ *                                              ["<id>", [[start, stop, title, desc, sub, cat, ep]…]] }
  * The app picks the guide channels its playlist needs between the two (same matching as the server).
  */
 @CapacitorPlugin(name = "NativeGuide")
@@ -124,10 +125,18 @@ public class NativeGuidePlugin extends Plugin {
                     if (list == null) out.put(ch, list = new JSONArray());
                     list.put(t);
                 }
-                JSONObject json = new JSONObject();
-                for (Map.Entry<String, JSONArray> e : out.entrySet()) json.put(e.getKey(), e.getValue());
+                // One guide channel per line ([id, listings]), written to a file the web view reads
+                // itself: handing 10-20 MB to the page as one message froze it for seconds, and
+                // line by line the page can decode a few channels at a time.
+                File outFile = new File(getContext().getCacheDir(), "guide-listings-" + Integer.toHexString(path.hashCode()) + ".ndjson");
+                try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new FileOutputStream(outFile), java.nio.charset.StandardCharsets.UTF_8), 1 << 16)) {
+                    for (Map.Entry<String, JSONArray> e : out.entrySet()) {
+                        w.write(new JSONArray().put(e.getKey()).put(e.getValue()).toString());
+                        w.write('\n');
+                    }
+                }
                 JSObject ret = new JSObject();
-                ret.put("json", json.toString());
+                ret.put("listings", outFile.getAbsolutePath());
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : e.toString());

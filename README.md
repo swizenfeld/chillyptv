@@ -106,6 +106,8 @@ npm run build && npx cap sync android && (cd android && ./gradlew assembleDebug)
 # → android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+The launch screen's logo is drawn in `design/` (`chillyptv-mark.svg`, `splash.html`); after changing it, `node design/render-splash.cjs` renders the Android images for every screen density.
+
 ## Why there is a server
 
 Browsers cannot talk to most IPTV providers directly: providers serve plain `http://` without CORS headers, and some require a specific User-Agent. The bundled server (zero runtime dependencies, Node ≥ 20) provides:

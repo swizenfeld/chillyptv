@@ -357,6 +357,7 @@ function search(from: HTMLElement, dir: Dir, retry: number, within?: HTMLElement
 }
 
 let installed = false;
+let drawing = false;
 
 export function installSpatialNav(): void {
   if (installed) return;
@@ -376,6 +377,12 @@ export function installSpatialNav(): void {
     if (dir) {
       // Move the text cursor, unless it's at that end of the text.
       if (typing(active) && (dir === 'left' || dir === 'right') && cursorCanMove(active as HTMLInputElement, dir)) return;
+      // A held button repeats faster than a Fire TV stick draws: repeats that arrive while the last
+      // move is still being drawn are dropped, so the screen never lags behind (or runs on after) the remote.
+      if (e.repeat && drawing) {
+        e.preventDefault();
+        return;
+      }
       const list = candidates();
       if (!list.length) return;
       const from = active && active !== document.body && list.includes(active) ? active : null;
@@ -385,6 +392,8 @@ export function installSpatialNav(): void {
         return;
       }
       move(from, dir);
+      drawing = true;
+      requestAnimationFrame(() => window.setTimeout(() => (drawing = false), 0));
       return;
     }
     // OK on something that isn't natively clickable by keyboard (rows, cards with roles).

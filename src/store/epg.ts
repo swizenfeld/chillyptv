@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { useEffect, useState } from 'react';
-import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { del as idbDel, get as idbGet, keys as idbKeys, set as idbSet } from 'idb-keyval';
 import { parseXmltv, type EpgData, type EpgProgrammeTuple } from '../../shared/xmltv';
 import { backendHealth, epgEndpoint, fetchUpstreamText, proxyActive } from '../lib/api';
 import { normalize, matchScore } from '../lib/search';
@@ -127,6 +127,65 @@ function guideWants(profile: Profile, catalog: Catalog): { wants: GuideWant[]; k
   };
 }
 
+// ------------------------------------------------------------- saved copy ---
+// The guide (a few hundred thousand listings on a big provider) is saved in parts of 300 guide
+// channels: as one record, reading it back at start-up froze a Fire TV stick for a second.
+
+const GUIDE_PART = 300;
+const pause = () => new Promise<void>((r) => setTimeout(r, 0));
+
+async function saveGuide(profileId: string, data: EpgData): Promise<void> {
+  const ids = Object.keys(data.programmes);
+  const parts = Math.ceil(ids.length / GUIDE_PART);
+  for (let i = 0; i < parts; i++) {
+    const part: EpgData['programmes'] = {};
+    for (const id of ids.slice(i * GUIDE_PART, (i + 1) * GUIDE_PART)) part[id] = data.programmes[id];
+    await idbSet(`epg:${profileId}:p${i}`, part);
+    await pause();
+  }
+  // The main record last: until it's written, the previous one still describes complete parts.
+  await idbSet(`epg:${profileId}`, { ...data, programmes: {}, guideParts: parts });
+  for (const k of await idbKeys()) {
+    const m = typeof k === 'string' && k.startsWith(`epg:${profileId}:p`) ? Number(k.slice(`epg:${profileId}:p`.length)) : NaN;
+    if (m >= parts) await idbDel(k);
+  }
+}
+
+async function loadSavedGuide(profileId: string): Promise<EpgData | undefined> {
+  const main = await idbGet<EpgData>(`epg:${profileId}`);
+  if (!main?.guideParts) return main; // saved by an older version: one record
+  const programmes: EpgData['programmes'] = {};
+  for (let i = 0; i < main.guideParts; i++) {
+    await pause();
+    const part = await idbGet<EpgData['programmes']>(`epg:${profileId}:p${i}`);
+    if (!part) return undefined; // incomplete: download it again
+    Object.assign(programmes, part);
+  }
+  return { ...main, programmes, guideParts: undefined };
+}
+
+/** Removes every saved part of a profile's guide. */
+export async function forgetGuide(profileId: string): Promise<void> {
+  const prefix = `epg:${profileId}`;
+  for (const k of await idbKeys()) if (typeof k === 'string' && (k === prefix || k.startsWith(`${prefix}:`))) await idbDel(k);
+}
+
+/** Fingerprint of the playlist's channels as the guide trimming sees them (id, guide id, name). */
+const sigs = new WeakMap<Catalog, string>();
+function playlistSig(catalog: Catalog): string {
+  let s = sigs.get(catalog);
+  if (s === undefined) {
+    let h = 0x811c9dc5;
+    for (const c of catalog.channels) {
+      const k = `${c.id}\u0001${c.epgId ?? ''}\u0001${c.name}\u0002`;
+      for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 0x01000193);
+    }
+    s = `${catalog.channels.length}:${(h >>> 0).toString(36)}`;
+    sigs.set(catalog, s);
+  }
+  return s;
+}
+
 /** A guide plus, when the server could only serve its last good copy, why the refresh failed. */
 type Download = EpgData & { staleError?: string };
 
@@ -198,7 +257,7 @@ export const useEpg = create<EpgState>()((set, get) => ({
       xtreamCache.clear();
       set({ profileId: profile.id, data: null, status: 'loading', error: null, version: get().version + 1, outage: readOutage(profile.id) });
       lastAttempt = 0;
-      const cached = await idbGet<EpgData>(`epg:${profile.id}`).catch(() => undefined);
+      const cached = await loadSavedGuide(profile.id).catch(() => undefined);
       if (get().profileId !== profile.id) return;
       if (cached) {
         buildResolver(cached);
@@ -207,10 +266,18 @@ export const useEpg = create<EpgState>()((set, get) => ({
     }
     const current = get().data;
     // A trimmed guide must be fetched again when the playlist gains channels it has no listings for.
-    const missing = () => !!current?.counts && catalog.channels.some((ch) => {
-      const k = resolveGuideKey(ch);
-      return !!k && !current.programmes[k] && (current.counts![k] ?? 0) > 0;
-    });
+    // Checking means linking every channel to the guide (seconds on a Fire TV stick with 15,000
+    // channels), so it only happens when the channel list differs from the one the guide was saved for.
+    const sig = playlistSig(catalog);
+    const missing = () => {
+      if (!current?.counts || current.forPlaylist === sig) return false;
+      const gap = catalog.channels.some((ch) => {
+        const k = resolveGuideKey(ch);
+        return !!k && !current.programmes[k] && (current.counts![k] ?? 0) > 0;
+      });
+      if (!gap) current.forPlaylist = sig;
+      return gap;
+    };
     const fresh = current && Date.now() - current.fetchedAt < STALE_MS && !missing();
     // During an outage the saved copy may still be "fresh", but the provider is retried hourly.
     const retryDue = !!get().outage && Date.now() - lastAttempt > OUTAGE_RETRY_MS;
@@ -258,7 +325,9 @@ export const useEpg = create<EpgState>()((set, get) => ({
       const outage = providerOk ? null : (get().outage ?? { since: Date.now(), error: sources[0].error ?? 'unavailable' });
       writeOutage(profile.id, outage);
       set({ data: merged, status: 'ready', error: null, sources, version: get().version + 1, outage });
-      await idbSet(`epg:${profile.id}`, merged).catch(() => {});
+      // Only a fresh provider guide vouches for this channel list (a kept last copy may predate it).
+      merged.forPlaylist = providerOk ? playlistSig(catalog) : undefined;
+      await saveGuide(profile.id, merged).catch(() => {});
     } catch (e) {
       if (get().profileId !== profile.id || gen !== loadGeneration) return;
       const outage = get().outage ?? { since: Date.now(), error: (e as Error).message };

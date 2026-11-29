@@ -23,6 +23,10 @@ export interface EpgData {
    * channel in the full guide, so the "Fix guide" picker can still offer every channel.
    */
   counts?: Record<string, number>;
+  /** Fingerprint of the playlist channels it was trimmed for: unchanged, nothing can be missing. */
+  forPlaylist?: string;
+  /** Saved copy only: the listings are stored in this many separate parts. */
+  guideParts?: number;
 }
 
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };

@@ -1,13 +1,12 @@
 import { isNativeApp } from '../native/player';
 import { useEffect, useMemo, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { del } from 'idb-keyval';
 import { Download, EyeOff, Keyboard, Lock, Palette, PlayCircle, RefreshCw, Shield, Upload, Wifi, CalendarClock, Database, Cloud, Trophy } from 'lucide-react';
 import { SportsSettings } from '../components/SportsSettings';
 import { GuideSources } from '../components/GuideSources';
 import { useSettings, isAdultName, type AspectMode, type Theme } from '../store/settings';
-import { useCatalog } from '../store/catalog';
-import { useEpg } from '../store/epg';
+import { useCatalog, forgetCatalog } from '../store/catalog';
+import { useEpg, forgetGuide } from '../store/epg';
 import { useActiveProfile } from '../store/profiles';
 import { backendHealth, checkBackend } from '../lib/api';
 import { exportState, importState } from '../lib/sync';
@@ -291,8 +290,8 @@ export function SettingsPage() {
             disabled={!profile}
             onClick={async () => {
               if (!profile) return;
-              await del(`catalog:${profile.id}`);
-              await del(`epg:${profile.id}`);
+              await forgetCatalog(profile.id);
+              await forgetGuide(profile.id);
               useCatalog.getState().clear();
               void useCatalog.getState().load(profile, { force: true });
               toast.success('Cache cleared, reloading playlist');

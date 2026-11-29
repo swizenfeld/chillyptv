@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { focusFirstContent } from '../lib/spatialNav';
 import { CalendarClock, Clapperboard, Film, Heart, History, Home, LayoutGrid, RefreshCw, Search, Settings, Snowflake, Tv, Video, UserCircle2, AlertTriangle } from 'lucide-react';
 import { useActiveProfile } from '../store/profiles';
@@ -7,7 +7,7 @@ import { useCatalog } from '../store/catalog';
 import { useEpg } from '../store/epg';
 import { useSettings } from '../store/settings';
 import { formatClock } from '../lib/format';
-import { useNow } from './ui';
+import { Spinner, useNow } from './ui';
 import { backendHealth } from '../lib/api';
 import { SportsProvider } from '../store/SportsProvider';
 import { isNativeApp } from '../native/player';
@@ -101,7 +101,9 @@ export function Shell() {
         </header>
         <main className="content" data-nav-group>
           <SportsProvider>
+            <Suspense fallback={<Spinner />}>
             <Outlet />
+          </Suspense>
           </SportsProvider>
         </main>
       </div>

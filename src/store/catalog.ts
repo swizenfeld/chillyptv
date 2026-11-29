@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { del as idbDel, get as idbGet, keys as idbKeys, set as idbSet } from 'idb-keyval';
 import { XtreamClient } from '../lib/xtream';
 import { catalogFromM3u } from '../lib/m3uSource';
 import { explainSourceError, fetchUpstreamText } from '../lib/api';
@@ -43,6 +43,62 @@ function buildIndex(c: Catalog): Indexes {
     categoryById: new Map([...c.categories.live, ...c.categories.movie, ...c.categories.series].map((x) => [x.id, x])),
     channelsByCategory,
   };
+}
+
+// ------------------------------------------------------------- saved copy ---
+// A big provider's catalogue (15,000 channels, tens of thousands of films and series) is read
+// from and written to the device's database in parts. As one record, reading it back froze a Fire
+// TV stick for a second or more at every start (and writing it, after each refresh); in parts,
+// with a pause between them, the remote stays responsive throughout.
+
+const PART = 2500;
+const pause = () => new Promise<void>((r) => setTimeout(r, 0));
+
+export async function saveCatalog(profileId: string, c: Catalog): Promise<void> {
+  const parts = { movies: Math.ceil(c.movies.length / PART), series: Math.ceil(c.series.length / PART) };
+  for (let i = 0; i < parts.movies; i++) {
+    await idbSet(`catalog:${profileId}:m${i}`, c.movies.slice(i * PART, (i + 1) * PART));
+    await pause();
+  }
+  for (let i = 0; i < parts.series; i++) {
+    await idbSet(`catalog:${profileId}:s${i}`, c.series.slice(i * PART, (i + 1) * PART));
+    await pause();
+  }
+  // The main record last: until it's written, the previous one still describes complete parts.
+  await idbSet(`catalog:${profileId}`, { ...c, movies: [], series: [], libraryParts: parts });
+  // Parts left over from a bigger catalogue.
+  const stale = (await idbKeys()).filter((k) => {
+    const m = typeof k === 'string' ? k.match(new RegExp(`^catalog:${profileId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:([ms])(\\d+)$`)) : null;
+    return !!m && Number(m[2]) >= (m[1] === 'm' ? parts.movies : parts.series);
+  });
+  for (const k of stale) await idbDel(k);
+}
+
+/** The saved catalogue, read part by part; undefined if there is none (or a part is missing). */
+export async function loadSavedCatalog(profileId: string): Promise<Catalog | undefined> {
+  const main = await idbGet<Catalog>(`catalog:${profileId}`);
+  if (!main?.libraryParts) return main; // saved by an older version: one record
+  const movies: Catalog['movies'] = [];
+  const series: Catalog['series'] = [];
+  for (let i = 0; i < main.libraryParts.movies; i++) {
+    await pause();
+    const part = await idbGet<Catalog['movies']>(`catalog:${profileId}:m${i}`);
+    if (!part) return { ...main, libraryParts: undefined, libraryFetchedAt: 0 }; // incomplete: refetch the library
+    for (const m of part) movies.push(m);
+  }
+  for (let i = 0; i < main.libraryParts.series; i++) {
+    await pause();
+    const part = await idbGet<Catalog['series']>(`catalog:${profileId}:s${i}`);
+    if (!part) return { ...main, libraryParts: undefined, libraryFetchedAt: 0 };
+    for (const s of part) series.push(s);
+  }
+  return { ...main, movies, series, libraryParts: undefined };
+}
+
+/** Removes every saved part of a profile's catalogue. */
+export async function forgetCatalog(profileId: string): Promise<void> {
+  const prefix = `catalog:${profileId}`;
+  for (const k of await idbKeys()) if (typeof k === 'string' && (k === prefix || k.startsWith(`${prefix}:`))) await idbDel(k);
 }
 
 /** Movies and series change less often than channels and are far bigger (16 + 8 MB on a large provider). */
@@ -101,7 +157,7 @@ export const useCatalog = create<CatalogState>()((set, get) => ({
     const stillOurs = () => get().profileId === profileId && !!get().catalog?.libraryPending;
     rest
       .then(async ({ catalog, account }) => {
-        await idbSet(`catalog:${profileId}`, catalog).catch(() => {});
+        await saveCatalog(profileId, catalog).catch(() => {});
         if (stillOurs()) set({ catalog, index: buildIndex(catalog), account: account ?? get().account, refreshing: false });
       })
       .catch((e) => {
@@ -117,7 +173,7 @@ export const useCatalog = create<CatalogState>()((set, get) => ({
 
     let cached: Catalog | undefined;
     if (switching && !opts.force) {
-      cached = await idbGet<Catalog>(`catalog:${profile.id}`).catch(() => undefined);
+      cached = await loadSavedCatalog(profile.id).catch(() => undefined);
       if (controller.signal.aborted) return;
       if (cached) set({ catalog: cached, index: buildIndex(cached), status: 'ready' });
     }
@@ -145,8 +201,9 @@ export const useCatalog = create<CatalogState>()((set, get) => ({
       const keep = !opts.force && current && !current.libraryPending && current.libraryFetchedAt && Date.now() - current.libraryFetchedAt < LIBRARY_STALE_MS ? current : undefined;
       const { catalog, account } = await fetchCatalog(profile, controller.signal, onLive, keep);
       if (controller.signal.aborted) return;
-      await idbSet(`catalog:${profile.id}`, catalog).catch(() => {});
+      // Shown first, saved after (in parts, in the background).
       set({ catalog, index: buildIndex(catalog), account, status: 'ready', refreshing: false, error: null });
+      void saveCatalog(profile.id, catalog).catch(() => {});
     } catch (e) {
       if (controller.signal.aborted) return;
       const msg = (e as Error).message;

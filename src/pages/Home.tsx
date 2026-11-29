@@ -1,5 +1,5 @@
 import { isNativeApp } from '../native/player';
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, CalendarClock, Clapperboard, Film, Heart, History, LayoutGrid, Play, Search, Trash2, Trophy, Tv, UserRound, Video } from 'lucide-react';
 import { useCatalog } from '../store/catalog';
@@ -14,7 +14,8 @@ import { liveSession, usePlay } from '../hooks/usePlay';
 import { useParental } from '../components/Parental';
 import { LiveCard, PosterCard, Row, WideCard, channelHue } from '../components/Cards';
 import { Empty, Img, ProgressBar, Spinner, useNow } from '../components/ui';
-import { VideoPlayer } from '../player/VideoPlayer';
+// Only the browser shows a live preview here; the Fire TV app never loads the player code for it.
+const VideoPlayer = lazy(() => import('../player/VideoPlayer').then((m) => ({ default: m.VideoPlayer })));
 import { formatClock, formatDay, formatDuration, formatMinutes } from '../lib/format';
 import type { Channel, Movie, Profile } from '../lib/types';
 
@@ -222,7 +223,11 @@ function LiveHero({ profile, channel, now, onWatch }: { profile: Profile; channe
         <div className="hero-art">
           <Img src={channel.logo} alt="" className="hero-art-logo" />
         </div>
-        {session && <VideoPlayer session={session} variant="tile" muted channel={channel} />}
+        {session && (
+          <Suspense fallback={null}>
+            <VideoPlayer session={session} variant="tile" muted channel={channel} />
+          </Suspense>
+        )}
       </div>
       <div className="hero-scrim" />
       <div className="hero-body">

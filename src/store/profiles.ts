@@ -1,3 +1,5 @@
+import { forgetCatalog } from './catalog';
+import { forgetGuide } from './epg';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { del } from 'idb-keyval';
@@ -23,8 +25,8 @@ export const useProfiles = create<ProfilesState>()(
       add: (p) => set((s) => ({ profiles: [...s.profiles, p], activeId: p.id })),
       update: (id, patch) => set((s) => ({ profiles: s.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
       remove: (id) => {
-        void del(`catalog:${id}`);
-        void del(`epg:${id}`);
+        void forgetCatalog(id);
+        void forgetGuide(id);
         void del(`m3u:${id}`);
         set((s) => ({ profiles: s.profiles.filter((p) => p.id !== id), activeId: s.activeId === id ? null : s.activeId }));
       },

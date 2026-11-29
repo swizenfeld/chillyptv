@@ -9,9 +9,32 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <title>ChillyPTV</title>
+    <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face { font-family: 'Geist Splash'; src: url('/fonts/geist-latin.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
+      /* Launch screen, shown until the app has drawn its first page: the same logo, glow and
+         background as the Fire TV splash (android/.../drawable/splash_screen.xml), so it hands
+         over without a flash. The app's own start-up screen reuses these classes. */
+      html, body { background: #0a0a0b; }
+      .splash { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 50%, rgba(229, 9, 20, 0.22), rgba(229, 9, 20, 0) 230px), #0a0a0b; }
+      .splash-lock { display: flex; flex-direction: column; align-items: center; gap: 22px; transform: translateY(0); }
+      .splash-mark { width: 132px; height: 132px; filter: drop-shadow(0 18px 40px rgba(229, 9, 20, 0.35)); }
+      .splash-word { font-family: 'Geist Splash', Geist, system-ui, sans-serif; font-weight: 800; font-size: 58px; letter-spacing: -0.035em; color: #fff; line-height: 1; }
+      .splash-word b { color: #ff2a35; font-weight: 800; }
+      .splash-tag { font-family: 'Geist Splash', Geist, system-ui, sans-serif; font-weight: 500; font-size: 15px; letter-spacing: 0.32em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); margin-top: -6px; }
+      .splash-status { position: absolute; bottom: 48px; left: 0; right: 0; text-align: center; font-family: 'Geist Splash', Geist, system-ui, sans-serif; font-size: 14px; color: rgba(255, 255, 255, 0.45); }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash" role="status" aria-label="Starting ChillyPTV">
+        <div class="splash-lock">
+          <img class="splash-mark" src="/logo-mark.svg" alt="" />
+          <div class="splash-word">Chilly<b>PTV</b></div>
+          <div class="splash-tag">Live TV · Movies · Series</div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
-import { imageUrl } from '../lib/api';
+import { imageUrl, thumbUrl } from '../lib/api';
 import { useToasts } from '../store/toast';
 
 export function Spinner({ size = 28, label }: { size?: number; label?: string }) {
@@ -25,8 +25,8 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: stri
 const failed = new Set<string>();
 
 /** Image with lazy loading and a generated fallback tile (initials). */
-export function Img({ src, alt, className, fallbackText, rounded }: { src?: string; alt: string; className?: string; fallbackText?: string; rounded?: boolean }) {
-  const url = imageUrl(src);
+export function Img({ src, alt, className, fallbackText, rounded, size }: { src?: string; alt: string; className?: string; fallbackText?: string; rounded?: boolean; size?: 'poster' | 'wide' }) {
+  const url = imageUrl(size ? thumbUrl(src, size) : src);
   const [err, setErr] = useState(() => !url || failed.has(url));
   useEffect(() => setErr(!url || failed.has(url)), [url]);
   if (err || !url) {

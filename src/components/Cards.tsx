@@ -22,19 +22,23 @@ export function RowLink({ to, children = 'See all' }: { to: string; children?: R
 export function Row({ title, action, seeAll, children }: { title: ReactNode; action?: ReactNode; seeAll?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
+  // The paging arrows are for a mouse: with the remote (TV) the row never measures itself. With a
+  // mouse it measures after layout (ResizeObserver), never forcing one while the page is drawn.
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('tv-mode');
   const update = useCallback(() => {
     const el = ref.current;
-    if (!el) return;
-    setEdges({ start: el.scrollLeft < 8, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 8 });
-  }, []);
+    if (!el || tv) return;
+    const start = el.scrollLeft < 8;
+    const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 8;
+    setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+  }, [tv]);
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    update();
+    if (!el || tv) return;
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [update]);
+  }, [update, tv]);
   const page = (dir: 1 | -1) => {
     const el = ref.current;
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' });
@@ -101,7 +105,7 @@ const PosterTile = memo(function PosterTile({ title, image, subtitle, rating, pr
     <div className="poster-card">
       <button className="poster-btn" onClick={onClick} title={title}>
         <div className="poster-img">
-          {locked ? <div className="img-fallback locked"><Lock size={28} aria-label="Locked" /></div> : <Img src={image} alt={title} />}
+          {locked ? <div className="img-fallback locked"><Lock size={28} aria-label="Locked" /></div> : <Img src={image} alt={title} size="poster" />}
           {rating !== undefined && rating > 0 && (
             <span className="poster-rating">
               <Star size={11} fill="currentColor" /> {rating.toFixed(1)}
@@ -128,7 +132,7 @@ export function WideCard({ title, image, subtitle, progress, onClick, badge }: {
   return (
     <button className="wide-card" onClick={onClick} title={title}>
       <div className="wide-img">
-        <Img src={image} alt={title} />
+        <Img src={image} alt={title} size="wide" />
         {badge && <span className="wide-badge">{badge}</span>}
         <span className="poster-play">
           <Play size={24} fill="currentColor" />

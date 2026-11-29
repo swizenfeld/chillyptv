@@ -388,7 +388,7 @@ export function SeriesDetailPage() {
               <li key={ep.id}>
                 <button className="episode" onClick={() => play.playEpisode(series, allEpisodes, i)}>
                   <div className="ep-thumb">
-                    <Img src={ep.image ?? info?.backdrop ?? series.cover} alt={ep.title} />
+                    <Img src={ep.image ?? info?.backdrop ?? series.cover} alt={ep.title} size="wide" />
                     <span className="poster-play">
                       <Play size={20} fill="currentColor" />
                     </span>

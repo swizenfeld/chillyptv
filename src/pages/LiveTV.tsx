@@ -184,21 +184,53 @@ export function LiveTVPage() {
     open: (ch) => openFull(ch),
     fav: (ch) => profile && toggleFavorite(profile.id, { kind: 'live', id: ch.id, name: ch.name, image: ch.logo }),
   };
+  // Holding Down: repeats that arrive while the last step is still being drawn add up and land
+  // together on the next frame, so the list keeps pace with the remote instead of lagging behind.
+  const held = useRef({ busy: false, steps: 0, index: -1 });
   const rowActions = useMemo(() => ({ pick: (ch: Channel) => actions.current.pick(ch), open: (ch: Channel) => actions.current.open(ch), fav: (ch: Channel) => actions.current.fav(ch) }), []);
 
   if (status === 'loading' && !catalog) return <Spinner label="Loading channels…" />;
   if (!catalog || !index || !profile) return null;
 
+  const stepTo = (ni: number) => {
+    held.current.index = ni;
+    setSelectedId(channels[ni].id);
+    virtualizer.scrollToIndex(ni, { align: 'auto' });
+  };
+  const afterPaint = (fn: () => void) => requestAnimationFrame(() => window.setTimeout(fn, 0));
+  const settle = () => {
+    const h = held.current;
+    if (h.steps) {
+      const target = Math.max(0, Math.min(channels.length - 1, h.index + h.steps));
+      h.steps = 0;
+      if (target !== h.index) {
+        stepTo(target);
+        afterPaint(settle);
+        return;
+      }
+    }
+    h.busy = false;
+  };
   const onListKey = (e: React.KeyboardEvent) => {
     if (!channels.length) return;
-    const i = Math.max(0, channels.findIndex((c) => c.id === selected?.id));
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const ni = i + (e.key === 'ArrowDown' ? 1 : -1);
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      const h = held.current;
+      if (e.repeat && h.busy) {
+        e.preventDefault();
+        h.steps += d;
+        return;
+      }
+      const i = h.busy && h.index >= 0 ? h.index : Math.max(0, channels.findIndex((c) => c.id === selected?.id));
+      const ni = i + d;
       // Past either end the remote moves on (Up from the first channel reaches the search box).
       if (ni < 0 || ni >= channels.length) return;
       e.preventDefault();
-      setSelectedId(channels[ni].id);
-      virtualizer.scrollToIndex(ni, { align: 'auto' });
+      stepTo(ni);
+      if (!h.busy) {
+        h.busy = true;
+        afterPaint(settle);
+      }
     } else if (e.key === 'Enter' && selected) {
       openFull(selected);
     }

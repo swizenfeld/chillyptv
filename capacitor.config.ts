@@ -11,6 +11,11 @@ const config: CapacitorConfig = {
   appName: 'ChillyPTV',
   webDir: 'dist',
   server: { androidScheme: 'http' },
+  // No bridge logging: in a debug build Capacitor otherwise copies every log line and plugin call
+  // to the Android log, which a Fire TV stick pays for on every call.
+  loggingBehavior: 'none',
+  // The web view's own background matches the launch screen: no white flash while the page loads.
+  backgroundColor: '#0a0a0b',
   android: { allowMixedContent: true, webContentsDebuggingEnabled: true },
   plugins: {
     CapacitorHttp: { enabled: true },
