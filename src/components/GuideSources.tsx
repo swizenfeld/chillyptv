@@ -1,5 +1,5 @@
 import { GuideOutageNote } from './GuideOutage';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, AlertCircle, Plus } from 'lucide-react';
 import { useActiveProfile, useProfiles } from '../store/profiles';
 import { useCatalog } from '../store/catalog';
@@ -7,6 +7,7 @@ import { programmesFor, resolveGuideKey, useEpg } from '../store/epg';
 import { toast } from '../store/toast';
 import { channelTags } from '../lib/channelTags';
 import { canonicalRegion } from '../../shared/guide';
+import { inSlices } from '../../shared/slices';
 import { guideSuggestions } from '../lib/guideSuggestions';
 
 function shortUrl(u: string): string {
@@ -28,22 +29,33 @@ export function GuideSources() {
   const status = useEpg((s) => s.status);
   const [text, setText] = useState((profile?.extraEpgUrls ?? []).join('\n'));
 
-  const coverage = useMemo(() => {
-    if (!catalog) return null;
+  // Counted a slice at a time: right after a guide refresh every channel is linked to the new guide
+  // (15,000 on a big playlist), which in one go froze the page.
+  const [coverage, setCoverage] = useState<{ n: number; fromName: number; total: number; missing: Map<string, number> } | null>(null);
+  useEffect(() => {
+    if (!catalog) return;
+    let stop = false;
     let n = 0;
     let fromName = 0;
     // Channels without a guide per country ("AR", "LAT"), for the suggested country guides.
     const missing = new Map<string, number>();
-    for (const ch of catalog.channels) {
-      if (resolveGuideKey(ch)) n++;
-      else if (programmesFor(ch)[0]?.fromName) fromName++;
-      else {
-        const r = canonicalRegion(channelTags(ch).region);
-        if (r) missing.set(r, (missing.get(r) ?? 0) + 1);
-      }
-    }
-    return { n, fromName, total: catalog.channels.length, missing };
-  }, [catalog, version]); // eslint-disable-line react-hooks/exhaustive-deps
+    void inSlices(
+      catalog.channels,
+      (ch) => {
+        if (resolveGuideKey(ch)) n++;
+        else if (programmesFor(ch)[0]?.fromName) fromName++;
+        else {
+          const r = canonicalRegion(channelTags(ch).region);
+          if (r) missing.set(r, (missing.get(r) ?? 0) + 1);
+        }
+      },
+      10,
+      () => stop,
+    ).then(() => !stop && setCoverage({ n, fromName, total: catalog.channels.length, missing }));
+    return () => {
+      stop = true;
+    };
+  }, [catalog, version]);
 
   if (!profile || !catalog) return null;
   const apply = (urls: string[]) => {

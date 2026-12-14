@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { autoGuideKey, buildGuideResolver, regionFromUrl, type GuideWant } from '../../shared/guide';
+import { autoGuideKey, buildGuideResolverInSlices, regionFromUrl, type GuideWant } from '../../shared/guide';
 import type { EpgData } from '../../shared/xmltv';
+import { inSlices } from '../../shared/slices';
 
 interface NativeGuidePlugin {
   scan(o: { url: string; userAgent?: string }): Promise<{ file: string; channels: { id: string; name: string; icon?: string }[]; counts: Record<string, number> }>;
@@ -33,7 +34,7 @@ export async function loadGuideNatively(url: string, ua: string | undefined, wan
   const channels: EpgData['channels'] = {};
   for (const c of scan.channels) if (c.id) channels[c.id] = { id: c.id, name: c.name, icon: c.icon };
   const skeleton: EpgData = { channels, programmes: {}, counts: scan.counts, fetchedAt: Date.now() };
-  const resolver = buildGuideResolver(skeleton, regionFromUrl(url));
+  const resolver = await buildGuideResolverInSlices(skeleton, regionFromUrl(url));
   const ids = new Set(keep.filter((id) => scan.counts[id]));
   // Linking 15,000 channels to the guide, and decoding the listings, happen in short slices so
   // the remote stays responsive while a guide refresh runs in the background.
@@ -50,14 +51,4 @@ export async function loadGuideNatively(url: string, ua: string | undefined, wan
     programmes[id] = list;
   });
   return { ...skeleton, programmes };
-}
-
-/** Runs `fn` over `items` in ~10 ms slices with a pause between them. */
-async function inSlices<T>(items: T[], fn: (item: T) => void): Promise<void> {
-  let i = 0;
-  while (i < items.length) {
-    const t0 = performance.now();
-    while (i < items.length && performance.now() - t0 < 10) fn(items[i++]);
-    if (i < items.length) await new Promise<void>((r) => setTimeout(r, 0));
-  }
 }

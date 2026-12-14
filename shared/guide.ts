@@ -98,27 +98,51 @@ export function listingCount(data: EpgData, id: string): number {
  * each one's country. `sourceRegion` is the country of the whole guide (an Argentina guide).
  */
 export function buildGuideResolver(data: EpgData, sourceRegion?: string): GuideResolver {
-  const byId = new Map<string, string>();
-  const byName = new Map<string, string[]>();
-  const byBase = new Map<string, string[]>();
-  const regionOf = new Map<string, string | undefined>();
+  const r = startResolver(data);
+  for (const ch of Object.values(data.channels)) indexGuideChannel(r, ch, sourceRegion);
+  return finishResolver(r, data);
+}
+
+/**
+ * The same, a slice at a time with a pause between slices: a big guide has tens of thousands of
+ * channels, and indexing them in one go froze the app (a Fire TV stick for over half a second).
+ */
+export async function buildGuideResolverInSlices(data: EpgData, sourceRegion?: string, sliceMs = 10): Promise<GuideResolver> {
+  const r = startResolver(data);
+  const channels = Object.values(data.channels);
+  let i = 0;
+  while (i < channels.length) {
+    const t0 = performance.now();
+    while (i < channels.length && performance.now() - t0 < sliceMs) indexGuideChannel(r, channels[i++], sourceRegion);
+    if (i < channels.length) await new Promise<void>((done) => setTimeout(done, 0));
+  }
+  return finishResolver(r, data);
+}
+
+function startResolver(data: EpgData): GuideResolver {
+  const r: GuideResolver = { byId: new Map(), byName: new Map(), byBase: new Map(), regionOf: new Map() };
+  for (const id of Object.keys(data.counts ?? data.programmes)) r.byId.set(id.toLowerCase(), id);
+  return r;
+}
+
+function indexGuideChannel(r: GuideResolver, ch: EpgData['channels'][string], sourceRegion?: string): void {
   const add = (m: Map<string, string[]>, k: string, id: string) => {
     if (!k) return;
     const list = m.get(k);
     if (list) list.push(id);
     else m.set(k, [id]);
   };
-  for (const id of Object.keys(data.counts ?? data.programmes)) byId.set(id.toLowerCase(), id);
-  for (const ch of Object.values(data.channels)) {
-    byId.set(ch.id.toLowerCase(), ch.id);
-    regionOf.set(ch.id, canonicalRegion(ch.region) ?? guideChannelRegion(ch.id, ch.name, sourceRegion));
-    add(byName, guideNormalize(ch.name), ch.id);
-    const base = withoutCountry(parseChannelTags(ch.name).base);
-    if (base.length >= 3) add(byBase, base, ch.id);
-  }
+  r.byId.set(ch.id.toLowerCase(), ch.id);
+  r.regionOf.set(ch.id, canonicalRegion(ch.region) ?? guideChannelRegion(ch.id, ch.name, sourceRegion));
+  add(r.byName, guideNormalize(ch.name), ch.id);
+  const base = withoutCountry(parseChannelTags(ch.name).base);
+  if (base.length >= 3) add(r.byBase, base, ch.id);
+}
+
+function finishResolver(r: GuideResolver, data: EpgData): GuideResolver {
   const size = (id: string) => listingCount(data, id);
-  for (const m of [byName, byBase]) for (const list of m.values()) if (list.length > 1) list.sort((a, b) => size(b) - size(a));
-  return { byId, byName, byBase, regionOf };
+  for (const m of [r.byName, r.byBase]) for (const list of m.values()) if (list.length > 1) list.sort((a, b) => size(b) - size(a));
+  return r;
 }
 
 /**

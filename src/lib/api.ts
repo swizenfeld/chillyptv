@@ -247,8 +247,9 @@ export async function fetchUpstreamText(url: string, opts: UpstreamOpts & { sign
 }
 
 /** Server-side parsed XMLTV (compact JSON). */
-export function epgEndpoint(url: string, opts: { ua?: string; past?: number; future?: number; refresh?: boolean } = {}): string {
+export function epgEndpoint(url: string, opts: { ua?: string; past?: number; future?: number; refresh?: boolean; lines?: boolean } = {}): string {
   const p = upstreamParams(url, { ua: opts.ua });
+  if (opts.lines) p.set('format', 'lines');
   if (opts.past !== undefined) p.set('past', String(opts.past));
   if (opts.future !== undefined) p.set('future', String(opts.future));
   if (opts.refresh) p.set('refresh', '1');

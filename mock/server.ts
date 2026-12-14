@@ -25,6 +25,9 @@ const SOURCES = [
   { key: 'a', src: 'testsrc2=size=640x360:rate=25', tone: 440, label: 'CHANNEL A' },
   { key: 'b', src: 'smptehdbars=size=640x360:rate=25', tone: 660, label: 'CHANNEL B' },
   { key: 'c', src: 'mandelbrot=size=640x360:rate=25', tone: 880, label: 'CHANNEL C' },
+  // Dolby (AC-3) sound, as many sports feeds carry it: browsers can't decode it (the web player
+  // must notice the silence and have the server convert it; the Fire TV app decodes it itself).
+  { key: 'd', src: 'testsrc=size=640x360:rate=25', tone: 550, label: 'DOLBY AUDIO', audio: 'ac3' },
 ];
 
 function ff(args: string[]): void {
@@ -46,7 +49,7 @@ function ensureMedia(): void {
     console.log(`[mock] generating ${out}`);
     ff(['-f', 'lavfi', '-i', `${s.src}`, '-f', 'lavfi', '-i', `sine=frequency=${s.tone}:sample_rate=48000`, '-t', '60',
       '-vf', `format=yuv420p${text(s.label)}`, '-c:v', 'libx264', '-preset', 'veryfast', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0',
-      '-c:a', 'aac', '-b:a', '96k', '-shortest', out]);
+      ...('audio' in s && s.audio === 'ac3' ? ['-c:a', 'ac3', '-b:a', '192k'] : ['-c:a', 'aac', '-b:a', '96k']), '-shortest', out]);
   }
   const movie = join(MEDIA, 'movie.mp4');
   if (!existsSync(movie)) {
@@ -142,6 +145,8 @@ const SPORTS_ANCHOR = Math.floor(Date.now() / (30 * 60_000)) * 30 * 60_000;
 // Regional copies of one network, as Mexican cable lineups list them ("MXC| AZTECA 7 (ALTAMIRA)").
 const localChannels = live.filter((c) => c.cat === 8);
 ['MXC| AZTECA 7', 'MXC| AZTECA 7 HD', 'MXC| AZTECA 7 (ALTAMIRA)', 'MXC| AZTECA 7 (CAMPECHE)', 'MXC| AZTECA 7 (CANCUN)'].forEach((name, i) => (localChannels[i].name = name));
+// One documentary channel ("Arena Documentary 3 HD") carries Dolby AC-3 sound.
+live.filter((c) => c.cat === 5)[2].src = 'd';
 const sportsChannels = live.filter((c) => c.cat === 2);
 sportsChannels[5].name = 'AR: TNT Sports HD';
 // Several feeds of one match, as big providers list them (language prefix, quality, raw feed).
@@ -569,7 +574,7 @@ const server = createServer((req, res) => {
     res.writeHead(302, { Location: `/hls/${ch.src}/index.m3u8?token=${ch.id}` });
     return res.end();
   }
-  m = p.match(/^\/hls\/([abc])\/(index\.m3u8|seg_\d+\.ts)$/);
+  m = p.match(/^\/hls\/([a-d])\/(index\.m3u8|seg_\d+\.ts)$/);
   if (m && killed.has(url.searchParams.get('token') ?? '')) return res.writeHead(503).end();
   if (m) return serveFile(req, res, join(MEDIA, `hls-${m[1]}`, m[2]), m[2].endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t');
   m = p.match(/^\/movie\/[^/]+\/[^/]+\/(\d+)\.(\w+)$/);

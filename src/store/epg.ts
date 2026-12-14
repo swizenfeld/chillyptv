@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useEffect, useState } from 'react';
 import { del as idbDel, get as idbGet, keys as idbKeys, set as idbSet } from 'idb-keyval';
+import { GUIDE_LINES_TYPE, guideFromLines, guideFromStream } from '../../shared/guideLines';
 import { parseXmltv, type EpgData, type EpgProgrammeTuple } from '../../shared/xmltv';
 import { backendHealth, epgEndpoint, fetchUpstreamText, proxyActive } from '../lib/api';
 import { normalize, matchScore } from '../lib/search';
@@ -9,7 +10,7 @@ import type { Catalog, Channel, Profile, Programme } from '../lib/types';
 import { useSettings } from './settings';
 import { useLibrary } from './library';
 import { useCatalog } from './catalog';
-import { autoGuideKey, buildGuideResolver, guideChannelRegion, listingCount, regionFromUrl, trimGuide, type GuideResolver, type GuideWant } from '../../shared/guide';
+import { autoGuideKey, buildGuideResolverInSlices, guideChannelRegion, listingCount, regionFromUrl, trimGuide, type GuideResolver, type GuideWant } from '../../shared/guide';
 import { eventListing } from '../../shared/events';
 import { isNativeApp } from '../native/player';
 import { loadGuideNatively } from '../native/guide';
@@ -71,8 +72,9 @@ let loadGeneration = 0;
 // Keyed by channel id; the channel object is kept so a playlist refresh (new event names) recomputes.
 const resolvedCache = new Map<string, { ch: Channel; list: Programme[] }>();
 
-function buildResolver(data: EpgData): void {
-  resolver = buildGuideResolver(data);
+/** Switches to a guide's index. Built in slices beforehand (buildGuideResolverInSlices). */
+function applyResolver(r: GuideResolver): void {
+  resolver = r;
   resolvedCache.clear();
 }
 
@@ -208,7 +210,7 @@ async function fetchGuide(url: string, profile: Profile, catalog: Catalog, force
   const s = useSettings.getState();
   const { wants, keep } = guideWants(profile, catalog);
   if (proxyActive() && backendHealth()?.ok) {
-    const res = await fetch(epgEndpoint(url, { ua: profile.userAgent, past: s.epgPastDays, future: s.epgFutureDays, refresh: force }), {
+    const res = await fetch(epgEndpoint(url, { ua: profile.userAgent, past: s.epgPastDays, future: s.epgFutureDays, refresh: force, lines: true }), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ wants, keep }),
@@ -217,7 +219,9 @@ async function fetchGuide(url: string, profile: Profile, catalog: Catalog, force
       const body = await res.json().catch(() => ({}));
       throw new Error((body as { error?: string }).error ?? `EPG HTTP ${res.status}`);
     }
-    const data = (await res.json()) as Download;
+    // Line by line, decoded a slice at a time (an older server answers with one JSON value).
+    const lines = (res.headers.get('Content-Type') ?? '').includes(GUIDE_LINES_TYPE);
+    const data = (lines ? await (res.body ? guideFromStream(res.body) : res.text().then(guideFromLines)) : await res.json()) as Download;
     const stale = res.headers.get('X-Guide-Error');
     if (stale) data.staleError = stale;
     return data;
@@ -260,7 +264,9 @@ export const useEpg = create<EpgState>()((set, get) => ({
       const cached = await loadSavedGuide(profile.id).catch(() => undefined);
       if (get().profileId !== profile.id) return;
       if (cached) {
-        buildResolver(cached);
+        const r = await buildGuideResolverInSlices(cached);
+        if (get().profileId !== profile.id) return;
+        applyResolver(r);
         set({ data: cached, status: 'ready', version: get().version + 1 });
       }
     }
@@ -318,8 +324,11 @@ export const useEpg = create<EpgState>()((set, get) => ({
         throw new Error(sources.find((x) => x.error)?.error ?? 'EPG unavailable');
       }
       // Resolver and data must change together: a render in between would resolve against the
-      // new guide's keys but read the old guide's listings, and cache an empty list.
-      buildResolver(merged);
+      // new guide's keys but read the old guide's listings, and cache an empty list. The index is
+      // built in slices first (tens of thousands of guide channels), then both switch at once.
+      const r = await buildGuideResolverInSlices(merged);
+      if (get().profileId !== profile.id || gen !== loadGeneration) return;
+      applyResolver(r);
       // The provider's own guide is the first source; extra sources alone don't end an outage.
       const providerOk = sources[0]?.ok ?? true;
       const outage = providerOk ? null : (get().outage ?? { since: Date.now(), error: sources[0].error ?? 'unavailable' });

@@ -732,6 +732,30 @@ await step('M3U file playlist', async () => {
   await page.locator('.episode').first().waitFor();
 });
 
+await step('live channel with Dolby (AC-3) sound: converted by the server, not silent', async () => {
+  // Browsers can't decode AC-3: the player notices picture without sound and switches to the
+  // server's conversion (AAC), and remembers it for the channel.
+  const audioPlaying = () => page.waitForFunction(() => {
+    const v = document.querySelector('.player-full video');
+    return !!v && v.webkitAudioDecodedByteCount > 20000 && document.querySelector('.player')?.getAttribute('data-engine') === 'remux';
+  }, null, { timeout: 40000 });
+  await page.goto(`${APP}/live`);
+  await page.getByPlaceholder(/Filter .* channels/).fill('Arena Documentary 3');
+  await page.locator('.channel-row', { hasText: 'Arena Documentary 3' }).first().dblclick();
+  await page.waitForURL(/\/play/);
+  await audioPlaying();
+  await page.keyboard.press('Escape');
+  await page.waitForURL(/\/live/);
+  // Next time it starts on the conversion straight away.
+  await page.getByPlaceholder(/Filter .* channels/).fill('Arena Documentary 3');
+  const t0 = Date.now();
+  await page.locator('.channel-row', { hasText: 'Arena Documentary 3' }).first().dblclick();
+  await page.waitForURL(/\/play/);
+  await audioPlaying();
+  if (Date.now() - t0 > 15000) throw new Error('the second play waited for the silence check again');
+  await page.keyboard.press('Escape');
+});
+
 await step('users: status, rename, choose at start, delete', async () => {
   await page.goto(`${APP}/profiles`);
   const cards = page.locator('.user-card:not(.add)');

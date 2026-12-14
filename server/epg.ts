@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { XmltvParser, type EpgData } from '../shared/xmltv.js';
 import { regionFromUrl, trimGuide, type GuideWant } from '../shared/guide.js';
+import { GUIDE_LINES_TYPE, guideToLines } from '../shared/guideLines.js';
 import { isHttpUrl, readBody, sendError, userAgentFrom } from './util.js';
 import { assertAllowedTarget } from './guard.js';
 
@@ -117,11 +118,13 @@ export async function serveEpg(req: IncomingMessage, res: ServerResponse, params
     entry = cache.get(key)!;
   }
   const data = wants ? trimGuide(entry.data!, wants, keep, regionFromUrl(url)) : entry.data!;
-  const json = Buffer.from(JSON.stringify(data));
+  // format=lines: one line per guide channel, which the app decodes a slice at a time.
+  const lines = params.get('format') === 'lines';
+  const json = Buffer.from(lines ? guideToLines(data) : JSON.stringify(data));
   const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
   const body = acceptsGzip ? gzipSync(json, { level: 6 }) : json;
   res.writeHead(200, {
-    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Type': `${lines ? GUIDE_LINES_TYPE : 'application/json'}; charset=utf-8`,
     'Content-Length': body.length,
     'Cache-Control': 'no-store',
     'X-Guide-Listings': String(Object.keys(data.programmes).length),

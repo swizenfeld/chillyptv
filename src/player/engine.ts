@@ -139,6 +139,12 @@ export function parseVttChunk(buf: string, final: boolean): { cues: { start: num
  * automatic fallback, reconnection for live streams and a virtual timeline for
  * streams that can only be "seeked" by re-requesting them from an offset.
  */
+/**
+ * Streams whose sound the browser couldn't decode this session (Dolby AC-3 / E-AC-3, DTS on live
+ * channels): they start on the server's audio conversion next time instead of playing silently.
+ */
+const silentSources = new Set<string>();
+
 export class PlaybackEngine {
   kind: EngineKind = 'native';
   private hls: Hls | null = null;
@@ -220,8 +226,9 @@ export class PlaybackEngine {
       return;
     }
     this.offset = this.req.startAt && this.req.kind !== 'live' ? this.req.startAt : 0;
-    // A preferred non-default audio language or subtitles need the server to pick tracks.
-    if (this.fileAudio > 0 || this.fileSub >= 0) this.index = this.remuxIndex();
+    // A preferred non-default audio language or subtitles need the server to pick tracks; a stream
+    // whose sound was silent earlier this session starts on the server's audio conversion.
+    if (this.fileAudio > 0 || this.fileSub >= 0 || (health?.ffmpeg && silentSources.has(this.req.url))) this.index = this.remuxIndex();
     this.bindVideo();
     this.load(HlsLib);
     if (this.file) this.opts.onTracks();
@@ -320,6 +327,7 @@ export class PlaybackEngine {
           void v.play().catch((e: Error) => this.onPlayRejected(e));
         });
         hls.on(HlsC.Events.AUDIO_TRACKS_UPDATED, () => this.opts.onTracks());
+        v.addEventListener('playing', () => this.scheduleSilentCheck(), { once: true });
         hls.on(HlsC.Events.SUBTITLE_TRACKS_UPDATED, () => this.opts.onTracks());
         hls.on(HlsC.Events.LEVEL_SWITCHED, () => this.opts.onTracks());
         hls.on(HlsC.Events.ERROR, (_e, data: ErrorData) => {
@@ -372,6 +380,7 @@ export class PlaybackEngine {
           this.fail(`${type}: ${detail}`, unsupported);
         });
         player.on(lib.Events.MEDIA_INFO, () => this.opts.onTracks());
+        if (c.kind === 'mpegts') v.addEventListener('playing', () => this.scheduleSilentCheck(), { once: true });
         if (!this.isLive && c.kind === 'mpegts') {
           player.on(lib.Events.LOADING_COMPLETE, () => undefined);
         }
@@ -401,20 +410,34 @@ export class PlaybackEngine {
   }
 
   /**
-   * Browsers happily play MKV/AVI with an unsupported audio codec (AC3/DTS) in
-   * silence. Detect that (Chrome exposes decoded byte counters) and switch to the
-   * server remux which converts audio to AAC.
+   * Browsers happily play a stream whose sound they can't decode (Dolby AC-3 / E-AC-3, DTS) in
+   * silence: MKV/AVI files, and live channels (on Fire TV, FFmpeg decodes these in the app). Detect
+   * that (Chrome exposes decoded byte counters) and switch to the server remux, which converts the
+   * sound to AAC.
    */
   private scheduleSilentCheck(): void {
     window.clearTimeout(this.silentCheck);
     if (!backendHealth()?.ffmpeg) return;
+    const kind = this.current?.kind;
+    if (kind === 'remux') return;
     const ext = this.current?.ext ?? '';
-    if (!['mkv', 'avi', 'mov', 'wmv'].includes(ext)) return;
+    if (kind === 'native' && !['mkv', 'avi', 'mov', 'wmv'].includes(ext)) return;
     this.silentCheck = window.setTimeout(() => {
       const v = this.video as HTMLVideoElement & { webkitAudioDecodedByteCount?: number; webkitVideoDecodedByteCount?: number };
-      if (v.paused || this.destroyed) return;
+      if (v.paused || this.destroyed || v.webkitAudioDecodedByteCount === undefined) return;
       const noAudio = v.webkitAudioDecodedByteCount === 0;
       const noVideo = v.videoWidth === 0 || v.webkitVideoDecodedByteCount === 0;
+      if (kind === 'hls' || kind === 'mpegts') {
+        // Picture but no sound at all: a sound track the browser can't decode (hls.js and mpegts.js
+        // drop Dolby tracks without a word). IPTV channels carry sound, so convert it on the server
+        // (which also copes with a channel that has none).
+        if (noAudio && !noVideo) {
+          silentSources.add(this.req.url);
+          this.opts.onStatus('reconnecting', "This channel's sound needs converting — switching to the server");
+          this.switchTo('remux');
+        }
+        return;
+      }
       if (noAudio || noVideo) {
         this.offset = v.currentTime;
         const remuxIdx = this.candidates.findIndex((c, i) => i > this.index && c.kind === 'remux' && (!noVideo || c.transcode));

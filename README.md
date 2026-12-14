@@ -160,7 +160,7 @@ npm test                         # unit tests (parsers, catch-up, search, proxy,
 npm run build && npm run test:e2e   # end-to-end: mock provider + server + Chromium (Playwright)
 ```
 
-The e2e suite runs 22 scenarios: Xtream login, HLS and MPEG-TS live playback, zapping, number zap, guide, reminders, catch-up, movies with resume, MKV auto-remux, series autoplay, search, multi-view, parental lock, server recording, M3U file playlists, the mobile layout, Sports today, backup-feed failover and guide fixes. Screenshots are saved to `test-results/`.
+The e2e suite runs 33 scenarios, including Xtream login, HLS and MPEG-TS live playback, zapping, number zap, guide, reminders, catch-up, movies with resume, MKV auto-remux, a live channel with Dolby (AC-3) sound, series autoplay, search, multi-view, parental lock, server recording, M3U file playlists, several users, remote-control navigation, the mobile layout, Sports today, backup-feed failover and guide fixes. Screenshots are saved to `test-results/`.
 
 ### Provider diagnostic
 
