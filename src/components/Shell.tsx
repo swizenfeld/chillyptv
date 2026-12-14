@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Suspense, useEffect } from 'react';
 import { focusFirstContent } from '../lib/spatialNav';
-import { CalendarClock, Clapperboard, Film, Heart, History, Home, LayoutGrid, RefreshCw, Search, Settings, Snowflake, Tv, Video, UserCircle2, AlertTriangle } from 'lucide-react';
+import { CalendarClock, Clapperboard, Film, Heart, History, Home, LayoutGrid, RefreshCw, Search, Settings, Snowflake, Tv, Video, UserCircle2, UsersRound, AlertTriangle } from 'lucide-react';
 import { useActiveProfile } from '../store/profiles';
 import { useCatalog } from '../store/catalog';
 import { useEpg } from '../store/epg';
@@ -24,6 +24,7 @@ const NAV = [
   { to: '/search', icon: Search, label: 'Search' },
   { to: '/favorites', icon: Heart, label: 'Favourites' },
   { to: '/recordings', icon: Video, label: 'Recordings', secondary: true, webOnly: true },
+  { to: '/profiles', icon: UsersRound, label: 'Users', secondary: true },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
@@ -72,9 +73,9 @@ export function Shell() {
       </nav>
       <div className="main">
         <header className="topbar">
-          <button className="profile-chip" onClick={() => navigate('/profiles')} title="Switch playlist">
+          <button className="profile-chip" onClick={() => navigate('/profiles')} title="Switch user" aria-label={`User: ${profile?.name ?? 'none'}. Switch user`}>
             <span className="dot" style={{ background: profile?.color }} />
-            <span className="name">{profile?.name ?? 'No playlist'}</span>
+            <span className="name">{profile?.name ?? 'No user'}</span>
             <UserCircle2 size={16} />
           </button>
           {daysLeft !== null && (

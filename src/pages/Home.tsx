@@ -73,7 +73,7 @@ export function HomePage() {
       <Empty title="Could not load the playlist">
         <p>{error}</p>
         <button className="btn primary" onClick={() => navigate('/profiles')}>
-          Check playlist settings
+          Check this user's settings
         </button>
       </Empty>
     );

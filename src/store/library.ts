@@ -68,6 +68,8 @@ interface LibraryState {
   setMultiview: (profileId: string, mv: MultiViewState) => void;
   pushChannel: (profileId: string, channelId: string) => void;
   replaceAll: (data: Partial<Pick<LibraryState, 'favorites' | 'history' | 'reminders' | 'multiview' | 'epgOverrides'>>) => void;
+  /** Removes everything kept for one user (a deleted account). */
+  forgetProfile: (profileId: string) => void;
 }
 
 const MAX_HISTORY = 200;
@@ -125,6 +127,22 @@ export const useLibrary = create<LibraryState>()(
           return { lastChannel: { ...s.lastChannel, [profileId]: list.slice(0, 20) } };
         }),
       replaceAll: (data) => set(data),
+      forgetProfile: (profileId) =>
+        set((s) => {
+          const drop = <T,>(m: Record<string, T>) => {
+            const next = { ...m };
+            delete next[profileId];
+            return next;
+          };
+          return {
+            favorites: drop(s.favorites),
+            history: drop(s.history),
+            multiview: drop(s.multiview),
+            lastChannel: drop(s.lastChannel),
+            epgOverrides: drop(s.epgOverrides),
+            reminders: s.reminders.filter((r) => r.profileId !== profileId),
+          };
+        }),
     }),
     { name: 'chilly.library', version: 1 },
   ),

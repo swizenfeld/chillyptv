@@ -51,7 +51,7 @@ export function AccountPage() {
         ))}
       </dl>
       <button className="btn" onClick={() => navigate('/profiles')}>
-        Manage playlists
+        Manage users
       </button>
     </div>
   );

@@ -21,6 +21,8 @@ export interface Profile {
   output: 'm3u8' | 'ts';
   color: string;
   createdAt: number;
+  /** When this user was last switched to (the Users screen shows it). */
+  lastUsedAt?: number;
 }
 
 export interface Category {

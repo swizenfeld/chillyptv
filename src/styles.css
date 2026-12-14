@@ -783,77 +783,222 @@ img.rounded,
 }
 
 /* ---------- profiles ---------- */
+/* ---------- users (IPTV accounts) ---------- */
 .profiles-page {
   height: 100%;
   overflow: auto;
-  padding: 40px 20px;
+  padding: 40px 20px 48px;
 }
-.profiles-hero {
+.users-head {
   text-align: center;
-  margin-bottom: 30px;
+  max-width: 640px;
+  margin: 0 auto 28px;
 }
-.profile-grid {
+.users-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 800;
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+.users-brand img {
+  width: 44px;
+  height: 44px;
+}
+.users-brand b {
+  color: var(--accent-ink);
+}
+.users-head h1 {
+  justify-content: center;
+  margin: 18px 0 6px;
+  font-size: 30px;
+  letter-spacing: -0.02em;
+}
+.users-head p {
+  margin: 0;
+}
+.user-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, 232px);
+  justify-content: center;
   gap: 16px;
-  max-width: 980px;
+  max-width: 1040px;
   margin: 0 auto;
 }
-.profile-card {
+.user-card {
   position: relative;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  border-radius: 16px;
-  min-height: 200px;
-}
-.profile-card.active {
-  border-color: var(--border-strong);
-}
-.profile-card.add {
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 18px;
+  min-height: 236px;
+}
+.user-card.active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.user-card.add {
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   cursor: pointer;
   border-style: dashed;
   color: var(--muted);
+  font: inherit;
+  font-weight: 600;
 }
-.profile-card.add:hover,
-.profile-main:hover {
+.user-card.add:hover,
+.user-main:hover {
   background: var(--panel-2);
 }
-.profile-main {
-  width: 100%;
-  height: 100%;
+.user-main {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 24px 16px;
+  gap: 4px;
+  padding: 22px 14px 10px;
   border: 0;
   background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
   cursor: pointer;
-  border-radius: 16px;
+  border-radius: 18px 18px 0 0;
 }
-.avatar {
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
+.user-avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
   color: #fff;
-  margin-bottom: 6px;
+  font-weight: 800;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
-.profile-name {
+.user-name {
   font-weight: 700;
-  font-size: 16px;
+  font-size: 17px;
 }
-.profile-actions {
+.user-source,
+.user-meta {
+  color: var(--muted);
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 18px;
+}
+.user-status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.user-status.tone-ok {
+  color: #4ade80;
+}
+.user-status.tone-warn {
+  color: #fbbf24;
+}
+.user-status.tone-bad {
+  color: #f87171;
+}
+.user-status.tone-unknown {
+  color: var(--muted);
+  font-weight: 500;
+}
+[data-theme='light'] .user-status.tone-ok {
+  color: #15803d;
+}
+[data-theme='light'] .user-status.tone-warn {
+  color: #b45309;
+}
+[data-theme='light'] .user-status.tone-bad {
+  color: #b91c1c;
+}
+.user-card .badge {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 10px;
+  right: 10px;
+}
+.user-actions {
   display: flex;
+  gap: 8px;
+  justify-content: center;
+  padding: 0 12px 14px;
+}
+/* Equal widths: Down from a user lands on Edit (the first), not on the wider Delete. */
+.user-actions .btn {
+  flex: 1;
+  max-width: 108px;
+  justify-content: center;
+}
+.users-options {
+  max-width: 1040px;
+  margin: 24px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+}
+.users-options .toggle-row {
+  flex: 1;
+  min-width: 260px;
+  border-top: 0;
+  padding: 0;
+}
+.btn.danger {
+  /* deeper than --danger so white text on it stays readable (5.9:1) */
+  background: #c81e1e;
+  border-color: transparent;
+  color: #fff;
+}
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  cursor: pointer;
+}
+.swatch.on {
+  border-color: var(--text);
+}
+/* TV: four cards across a 1080p screen */
+.tv-mode .user-grid {
+  grid-template-columns: repeat(auto-fit, 196px);
+}
+@media (max-width: 520px) {
+  .user-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+.tv-mode .user-main:focus-visible {
+  outline-offset: -3px;
 }
 
 /* ---------- home ---------- */

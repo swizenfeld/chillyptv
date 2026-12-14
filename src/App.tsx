@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { ParentalProvider } from './components/Parental';
 import { Spinner, Toasts } from './components/ui';
 import { BootSplash } from './components/BootSplash';
 import { useBoot } from './hooks/useBoot';
-import { useActiveProfile } from './store/profiles';
+import { useActiveProfile, useAwaitingPick } from './store/profiles';
 import { useCatalog } from './store/catalog';
 import { HomePage } from './pages/Home';
 import { ProfilesPage } from './pages/Profiles';
@@ -74,9 +74,13 @@ export default function App() {
   // straight from the logo to Home instead of through a page of spinners.
   const profile = useActiveProfile();
   const firstLoadDone = useCatalog((s) => !!s.catalog || s.status === 'error');
+  // "Choose a user when the app opens": the Users screen comes first, and nothing loads until then.
+  const awaitingPick = useAwaitingPick();
+  const location = useLocation();
   const launched = useRef(false);
-  if (ready && (firstLoadDone || !profile)) launched.current = true;
+  if (ready && (firstLoadDone || !profile || awaitingPick)) launched.current = true;
   if (!launched.current) return <BootSplash />;
+  if (awaitingPick && location.pathname !== '/profiles') return <Navigate to="/profiles" replace />;
   return (
     <ParentalProvider>
       <Suspense fallback={<Spinner />}>

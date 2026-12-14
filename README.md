@@ -12,7 +12,7 @@ It runs as an installable web app (PWA) backed by a small Node server, so it wor
 
 **The essentials**
 - Log in with Xtream Codes (server / user / password), an M3U URL, or an uploaded M3U file. Pasting a `get.php` link fills in the Xtream fields automatically.
-- Multiple playlists (profiles) with quick switching.
+- Multiple users: several Xtream logins or M3U playlists on one device, each with its own channels, favourites and history. The Users screen (sidebar → Users) shows each account's status (active or expired, days left, connections), switches, edits and deletes users, and can be shown whenever the app opens.
 - Live TV with categories, channel numbers, logos, now-playing info and progress bars.
 - Movies and series with posters, ratings, plot, cast, trailers, seasons and episodes.
 - EPG from the provider's XMLTV (gzip supported) or the Xtream API, plus a custom XMLTV override per playlist.

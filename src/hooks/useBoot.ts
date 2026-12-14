@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { checkBackend, setNetworkConfig } from '../lib/api';
 import { useSettings } from '../store/settings';
-import { getActiveProfile, useActiveProfile } from '../store/profiles';
+import { getActiveProfile, useActiveProfile, useAwaitingPick } from '../store/profiles';
 import { useCatalog } from '../store/catalog';
 import { useEpg, warmChannels } from '../store/epg';
 import { useLibrary } from '../store/library';
@@ -53,9 +53,11 @@ export function useBoot(): boolean {
     document.documentElement.style.setProperty('--accent', accent);
   }, [theme, accent]);
 
+  // With "choose a user when the app opens", nothing loads until a user is picked.
+  const awaitingPick = useAwaitingPick();
   useEffect(() => {
-    if (ready && profile) void loadCatalog(profile);
-  }, [ready, profile, loadCatalog]);
+    if (ready && profile && !awaitingPick) void loadCatalog(profile);
+  }, [ready, profile, loadCatalog, awaitingPick]);
 
   useEffect(() => {
     if (!ready || !profile || !catalog || catalog.profileId !== profile.id) return;

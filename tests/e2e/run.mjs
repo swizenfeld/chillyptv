@@ -107,7 +107,7 @@ await step('add Xtream playlist', async () => {
   await page.getByPlaceholder('http://provider.example:8080').fill(MOCK);
   await page.getByLabel('Username').fill('demo');
   await page.getByLabel('Password').fill('demo');
-  await page.getByLabel('Playlist name').fill('Mock provider');
+  await page.getByLabel('Name', { exact: true }).fill('Mock provider');
   const t0 = Date.now();
   await page.getByRole('button', { name: 'Add & connect' }).click();
   await page.waitForURL(`${APP}/`);
@@ -475,6 +475,8 @@ await step('remote-control navigation (Fire TV style arrows/OK)', async () => {
   await page.getByLabel('Remote control navigation').check();
   await page.goto(`${APP}/live`);
   await page.locator('.channel-row').first().waitFor();
+  // Live TV starts on the channel list (before any key: a key press leaves focus to the viewer).
+  await page.waitForFunction(() => !!document.activeElement?.matches('.v-list'), null, { timeout: 5000 });
   const focused = () => page.evaluate(() => {
     const a = document.activeElement;
     return a ? `${a.tagName}|${a.getAttribute('role') ?? ''}|${(a.textContent ?? '').trim().slice(0, 30)}|${a.getAttribute('aria-label') ?? a.getAttribute('placeholder') ?? ''}` : '';
@@ -715,10 +717,10 @@ await step('M3U file playlist', async () => {
   const file = join(dataDir, 'mock.m3u');
   writeFileSync(file, m3u);
   await page.goto(`${APP}/profiles`);
-  await page.getByRole('button', { name: 'Add playlist' }).click();
+  await page.getByRole('button', { name: 'Add user' }).click();
   await page.getByRole('tab', { name: /M3U file/ }).click();
   await page.locator('input[type=file]').setInputFiles(file);
-  await page.getByLabel('Playlist name').fill('M3U file');
+  await page.getByLabel('Name', { exact: true }).fill('M3U file');
   await page.getByRole('button', { name: 'Add & connect' }).click();
   await page.waitForURL(`${APP}/`);
   await page.locator('.rail-item', { hasText: 'Live TV' }).click();
@@ -728,6 +730,42 @@ await step('M3U file playlist', async () => {
   await page.locator('.rail-item', { hasText: 'Series' }).click();
   await page.locator('.poster-card .poster-btn').first().click();
   await page.locator('.episode').first().waitFor();
+});
+
+await step('users: status, rename, choose at start, delete', async () => {
+  await page.goto(`${APP}/profiles`);
+  const cards = page.locator('.user-card:not(.add)');
+  await cards.nth(1).waitFor();
+  if ((await cards.count()) !== 2) throw new Error(`expected 2 users, got ${await cards.count()}`);
+  // The Xtream account's status from the provider: active, days left, connections.
+  const mock = cards.filter({ hasText: 'Mock provider' });
+  await mock.locator('.user-status.tone-ok', { hasText: /Active · 1[12]\d days left/ }).waitFor({ timeout: 20000 });
+  await mock.getByText('0 of 2 connections in use').waitFor();
+  await page.screenshot({ path: join(OUT, '16b-users.png') });
+  // Renaming (and a new colour) saves without reconnecting.
+  const m3u = cards.filter({ hasText: 'M3U file' });
+  await m3u.getByRole('button', { name: 'Edit M3U file' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Second user');
+  await page.getByRole('radio', { name: 'Teal' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await cards.filter({ hasText: 'Second user' }).waitFor();
+  if (!page.url().endsWith('/profiles')) throw new Error(`renaming left the Users screen: ${page.url()}`);
+  // "Choose a user when the app opens": the app starts on the Users screen; picking one opens Home.
+  await page.getByLabel('Choose a user when the app opens').check();
+  await page.goto(`${APP}/`);
+  await page.waitForURL(/\/profiles/);
+  await page.getByRole('button', { name: /^Watch as Mock provider/ }).click();
+  await page.waitForURL(`${APP}/`);
+  await page.locator('.profile-chip', { hasText: 'Mock provider' }).waitFor();
+  await page.locator('.row-section, .hero').first().waitFor();
+  await page.goto(`${APP}/profiles`);
+  await page.getByLabel('Choose a user when the app opens').uncheck();
+  // Deleting asks first, then removes the user.
+  await page.getByRole('button', { name: 'Delete Second user' }).click();
+  await page.locator('.modal').getByRole('button', { name: 'Delete' }).click();
+  await page.locator('.toast', { hasText: 'Deleted Second user' }).waitFor();
+  if ((await cards.count()) !== 1) throw new Error('user not deleted');
+  await cards.filter({ hasText: 'Mock provider' }).locator('.badge', { hasText: 'Current' }).waitFor();
 });
 
 await step('mobile layout', async () => {
